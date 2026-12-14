@@ -1,67 +1,84 @@
 # File Sorter
 
-Getting more comfortable with Python, I decided to take upon a task that would take a lot of understanding of the language to execute it into existence. I chose a file sorter then as a way of streamlining the process of organizing my files easier on my desktop, I went further with it, designing a very minimal user interface that did the job.
+A small Python tool that tidies up a messy folder by sorting every loose file into a folder for its type: images, documents, archives, installers and so on. It has a minimal dark desktop UI and a command-line mode.
 
-## How It Works
+Getting more comfortable with Python, I wanted a project that would push my understanding of the language. A file sorter was a practical choice, since it made organising my desktop easier, and I went a step further by designing a very minimal user interface that does the job.
 
-- It works with the simple principle of organizing files in a given folder with it's filetypes.
-- The `fileExtensions.py` consists a map with each file type to a certain folder name.
-- The main program looks for all singular scattered files in a given desktop location, ignoring all folders.
-- And it proceeds to create folders for each depending on the map of the file extensions.
-- Assuming the program has permission to move items in the given location, it will proceed to move the files to their designated folder.
+## Features
 
-## Latest Add
-- Added the functionality to call it through command-line
-- You can call it either through:
-```
-python "Path/To/PythonFile" "Path/To/Directory/To/Be/Sorted"
-eg. python "C:/Users/test/FileSorter/fileSort.py" "C:/Users/test/Downloads"
-```
-- Or alternatively, with a slight setup process, you can run "FileSort" in any terminal and it'll sort the CWD.
+- **Sort a folder by file type** using the extension map in `fileExtensions.py`
+- **Desktop UI** built with CustomTkinter: choose a folder, sort it, open it, and view file counts per folder and statistics per extension
+- **Command-line mode:** pass a folder path and it sorts straight away, no window needed
+- **Cleans up after itself:** empty folders are removed once the files have moved
+- Only loose files are moved; existing folders are left alone
 
-## Setup for FileSort PWSH/Windows Function
+## How it works
 
-- 1. Open Powershell, type the command `notepad $PROFILE`
-- 2. Add a function to the profile:
+1. `fileExtensions.py` holds a map from each file extension to a folder name.
+2. The program scans the chosen folder for loose files and ignores sub-folders.
+3. It creates the folders it needs from the map.
+4. If it has permission to move items there, it moves each file into its folder.
 
-```
-function FileSort {
-    $cwd = Get-Location
-    python "Path/To/PyFile" $cwd # Change Path/To/PyFile with the location where the python file is saved.
-}
+## Usage
+
+### Desktop app
+
+```bash
+python fileSort.py
 ```
 
-- 3. After the setup, you can run the command "fileSort" in any folder, with which, it's going to sort all the files in the current folder.
+Click **Choose directory**, then **Sort the files**.
 
-## Setup for FileSort bash/zsh Function
+### Command line
 
-- 1. Open your zsh/bash config file
-- 2. Add this code to the config:
-
-```
-function FileSort() {
-    python "Path/To/PyFile" . # Change Path/To/PyFile with the location where the python file is saved.
-}
+```bash
+python "path/to/fileSort.py" "path/to/folder"
+# e.g. python "C:/Users/test/FileSorter/fileSort.py" "C:/Users/test/Downloads"
 ```
 
-- 3. After the setup, you can run the command "fileSort" in any folder, with which, it's going to sort all the files in the current folder.
+### `FileSort` shortcut
+
+With a little setup, you can type `FileSort` in any terminal to sort the folder you're in.
+
+**PowerShell (Windows)**
+
+1. Run `notepad $PROFILE`.
+2. Add this function, replacing the path with where `fileSort.py` is saved:
+
+   ```powershell
+   function FileSort {
+       $cwd = Get-Location
+       python "Path/To/fileSort.py" $cwd
+   }
+   ```
+
+3. Open a new terminal and run `FileSort` in any folder.
+
+**bash / zsh**
+
+1. Open `~/.bashrc` or `~/.zshrc`.
+2. Add this function, replacing the path with where `fileSort.py` is saved:
+
+   ```bash
+   function FileSort() {
+       python "Path/To/fileSort.py" .
+   }
+   ```
+
+3. Open a new terminal and run `FileSort` in any folder.
 
 ## Requirements
 
-- As the file was compiled into an executable which can be found in the Releases section, there are no requirements for it to be ran.
-- However, if you want to compile and run the program yourself, you would require:
-- Python3: As this project was built entirely with Python, Python3 is required with the latest version being recommended.
-- The libraries used which need to be installed are `tkinter` and `customtkinter`, as these were used to make the user interface for the program.
-- You can install them by:
-- ```
-   pip install -r requirements.txt
-  ```
-  or
-- ```
-  pip install tk customtkinter
+- A compiled executable is available in the Releases section, so you can run that with no setup.
+- To run from source you need Python 3 (the latest version is recommended) with Tkinter, plus CustomTkinter for the interface:
+
+  ```bash
+  pip install customtkinter
   ```
 
-## Sorting Map:
+  Tkinter ships with most Python installers. On some Linux distributions you install it separately (for example `sudo apt install python3-tk`).
+
+## Sorting map
 
 - **Images:** `.jpg, .jpeg, .png, .gif, .bmp, .ico, .svp, .webp, .tif, .tiff, .eps, .ai, .psd, .jfif`
 - **Executable Files:** `.exe, .msi, .bat, .cmd, .ps1, .vbs`
@@ -92,7 +109,11 @@ function FileSort() {
 - **Java Files:** `.java`
 - **Java Class Files:** `.class`
 
-## Future Enhancements
+## Customising
 
-- Possible ideas for future improvements would be giving users the option to sort file types into their own folders with a setup process that would be done upon installation. Although, same effect can be achieved by editing the `fileExtensions.py` and configuring it to your own need and recompiling the program.
-- Adding more file types.
+To change where a file type goes, edit the map in `fileExtensions.py` (and recompile if you use the executable).
+
+## Future enhancements
+
+- Let users choose their own folder for each file type during setup, instead of editing `fileExtensions.py`.
+- Support more file types.
