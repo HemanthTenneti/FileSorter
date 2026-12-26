@@ -2,6 +2,8 @@
 
 A small Python tool that tidies up a messy folder by sorting every loose file into a folder for its type: images, documents, archives, installers and so on. It has a minimal dark desktop UI and a command-line mode.
 
+**Project page:** [10eti.dev/projects/file-sorter](https://10eti.dev/projects/file-sorter) by Hemanth Tenneti
+
 Getting more comfortable with Python, I wanted a project that would push my understanding of the language. A file sorter was a practical choice, since it made organising my desktop easier, and I went a step further by designing a very minimal user interface that does the job.
 
 ## Features
