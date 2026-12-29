@@ -1,0 +1,198 @@
+/// How the window looks. Folders hang from the top edge as drips, each as long as its file count.
+namespace filesorter_gui
+
+pub const WIDTH: f32 = 420.0
+pub const HEIGHT: f32 = 600.0
+
+pub const TITLE_FACE: u8 = ui.FACE_USER
+pub const TEXT_FACE: u8 = ui.FACE_USER + 1
+pub const LABEL_FACE: u8 = ui.FACE_USER + 2
+pub const NUMBER_FACE: u8 = ui.FACE_USER + 3
+
+priv const BG: u32 = 0x0b0506
+priv const SURFACE: u32 = 0x190c0f
+priv const LINE: u32 = 0x3a1a20
+priv const TEXT: u32 = 0xf3e9e7
+priv const QUIET: u32 = 0xa8918f
+priv const BLOOD: u32 = 0xd3122e
+priv const CLOT: u32 = 0x8f0c20
+priv const WARNING: u32 = 0xff9a8f
+
+/// Longest drip in points, and how many fit across the window.
+priv const DRIP: f32 = 88.0
+priv const MAX_DRIPS: u64 = 15
+
+@derive(Copy, Eq)
+pub enum Tab { Folders, Extensions }
+
+@derive(Copy, Eq)
+pub enum Msg { Choose, Sort, Open, Show { tab: Tab } }
+
+/// A name and how many files it has.
+pub struct Row {
+    pub name: str
+    pub files: u64
+}
+
+pub struct State {
+    pub directory: Option<str> = .None
+    /// Files waiting to be sorted.
+    pub loose: u64 = 0
+    pub folders: Vec<Row> = []
+    pub extensions: Vec<Row> = []
+    pub tab: Tab = .Folders
+    /// The line above the main button: what just happened, or what went wrong.
+    pub note: str = ""
+    pub failed: bool = false
+}
+
+priv fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+
+pub fn files_text(n: u64) -> str { if n == 1 { "1 file" } else { "$n files" } }
+
+priv fn most(rows: Vec<Row>) -> u64 {
+    let top: u64 = 1
+    for r in rows { if r.files > top { top = r.files } }
+    top
+}
+
+priv fn text_style(mut v: ui.View<Msg>, hex: u32, pt: f32, face: u8, align: ui.TextAlign = .Left) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(rgb(hex)), font: ui.Font { size_pt: pt, face, explicit_face: true, align } })
+}
+
+priv fn drips(rows: Vec<Row>, mut v: ui.View<Msg>) {
+    let edge = v.style(ui.Style { bg: .Some(rgb(BLOOD)) })
+    let number = v.style(ui.Style {
+        color: .Some(rgb(QUIET))
+        font: ui.Font { size_pt: 11.0, face: NUMBER_FACE, explicit_face: true, align: .Center }
+    })
+    let stem = v.style(ui.Style {
+        gradient: .Some(ui.Gradient { from: rgb(BLOOD), to: rgb(CLOT), vertical: true })
+        radii: .Some(ui.CornerRadii { tl: 0.0, tr: 0.0, br: 5.0, bl: 5.0 })
+    })
+    v.rect("edge", ui.Box { h: .Fixed(3.0), style: edge })
+    v.row("drips", ui.Box { h: .Fixed(DRIP + 24.0), pad: ui.Insets.xy(16.0, 0.0), justify: .Center }) { mut v =>
+        let top = most(rows).to_f32()
+        for i in 0..std.num.min(rows.len(), MAX_DRIPS) {
+            v.col_ix(i, ui.Box { w: .Fixed(25.0), h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                let long = 8.0 + (DRIP - 8.0) * rows[i].files.to_f32() / top
+                v.rect("stem", ui.Box { w: .Fixed(10.0), h: .Fixed(long), style: stem })
+                v.spring_size()
+                v.text_box("n", "${rows[i].files}", .Fill, .Hug, number)
+            }
+        }
+    }
+}
+
+/// A pressable box with its label in the middle. The native Windows host draws the label of
+/// `button_box` in the top left corner, so the label is its own text.
+priv fn press_box(mut v: ui.View<Msg>, key: str, label: str, frame: ui.Box, text: ui.StyleId, msg: Msg) {
+    v.row(key, ui.Box { align: .Center, justify: .Center, ..frame }) { mut v =>
+        v.on_click(msg)
+        v.describe_label(label)
+        v.text("label", label, text)
+        v.decorative()
+    }
+}
+
+priv fn button(mut v: ui.View<Msg>, key: str, label: str, primary: bool, w: ui.Sizing, msg: Msg) {
+    let fill = rgb(if primary { BLOOD } else { SURFACE })
+    let st = v.style(ui.Style {
+        bg: .Some(fill)
+        hover_bg: .Some(ui.Color.over_srgb(fill, rgb(TEXT), 0.08))
+        pressed_bg: .Some(ui.Color.over_srgb(fill, rgb(BG), 0.20))
+        border: .Some(rgb(if primary { BLOOD } else { LINE }))
+        border_w: 1.0
+        radius: 8.0
+        focus_for: v.scope_id().child(key)
+    })
+    let text = text_style(mut v, TEXT, 13.0, LABEL_FACE)
+    press_box(mut v, key, label, ui.Box { w, h: .Fixed(if primary { 44.0 } else { 32.0 }), style: st }, text, msg)
+}
+
+priv fn tab_button(mut v: ui.View<Msg>, key: str, label: str, tab: Tab, now: Tab) {
+    let on = tab == now
+    let st = v.style(ui.Style {
+        bg: .Some(if on { rgb(SURFACE) } else { ui.Color.clear() })
+        hover_bg: .Some(rgb(SURFACE))
+        radius: 6.0
+        pad: ui.Insets.xy(10.0, 0.0)
+        focus_for: v.scope_id().child(key)
+    })
+    let text = text_style(mut v, if on { TEXT } else { QUIET }, 12.0, LABEL_FACE)
+    press_box(mut v, key, label, ui.Box { w: .Hug, h: .Fixed(28.0), style: st }, text, .Show(tab))
+}
+
+priv fn list(rows: Vec<Row>, mut v: ui.View<Msg>) {
+    let name = text_style(mut v, TEXT, 13.0, TEXT_FACE)
+    let number = text_style(mut v, QUIET, 12.0, NUMBER_FACE)
+    let line = v.style(ui.Style { bg: .Some(rgb(LINE).with_alpha(0.6)) })
+    v.scroll("list", ui.Box { h: .Fill }) { mut v =>
+        for i in 0..rows.len() {
+            v.col_ix(i, ui.Box {}) { mut v =>
+                v.row("row", ui.Box { h: .Fixed(33.0), align: .Center, gap: 12.0 }) { mut v =>
+                    v.text_box("name", rows[i].name, .Fill, .Hug, name)
+                    v.text("n", "${rows[i].files}", number)
+                }
+                v.rect("line", ui.Box { h: .Fixed(1.0), style: line })
+            }
+        }
+    }
+}
+
+priv fn welcome(s: State, mut v: ui.View<Msg>) {
+    let title = text_style(mut v, TEXT, 40.0, TITLE_FACE, .Center)
+    let body = text_style(mut v, QUIET, 13.0, TEXT_FACE, .Center)
+    let bad = text_style(mut v, WARNING, 12.0, TEXT_FACE, .Center)
+    v.col("welcome", ui.Box { h: .Fill, gap: 10.0, justify: .Center, align: .Center }) { mut v =>
+        v.text_box("title", "File Sorter", .Fill, .Hug, title)
+        v.text_box("body", "Moves loose files into a folder for each type.", .Fill, .Hug, body)
+        v.spacer("gap", .Fill, .Fixed(8.0))
+        button(mut v, "choose", "Choose a folder", true, .Fixed(180.0), .Choose)
+        if s.failed { v.text_box("note", s.note, .Fill, .Hug, bad) }
+    }
+}
+
+priv fn chosen(s: State, dir: str, mut v: ui.View<Msg>) {
+    let title = text_style(mut v, TEXT, 28.0, TITLE_FACE)
+    let quiet = text_style(mut v, QUIET, 12.0, TEXT_FACE)
+    let note = text_style(mut v, if s.failed { WARNING } else { QUIET }, 12.0, TEXT_FACE)
+    v.row("folder", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        v.col("name", ui.Box { gap: 2.0 }) { mut v =>
+            v.text_box("title", std.path.file_name_in(if std.os.windows() { .Windows } else { .Posix }, dir) ?? dir, .Fill, .Hug, title)
+            v.text_box("path", dir, .Fill, .Hug, quiet)
+        }
+        button(mut v, "choose", "Change", false, .Fixed(78.0), .Choose)
+        button(mut v, "open", "Open", false, .Fixed(66.0), .Open)
+    }
+    v.row("tabs", ui.Box { gap: 4.0 }) { mut v =>
+        tab_button(mut v, "folders", "Folders", .Folders, s.tab)
+        tab_button(mut v, "extensions", "Extensions", .Extensions, s.tab)
+    }
+    match s.tab {
+        .Folders => list(s.folders, mut v),
+        .Extensions => list(s.extensions, mut v),
+    }
+    if s.note != "" { v.text_box("note", s.note, .Fill, .Hug, note) }
+    if s.loose > 0 {
+        button(mut v, "sort", "Sort ${files_text(s.loose)}", true, .Fill, .Sort)
+    } else if s.note == "" {
+        v.text_box("done", "No loose files to sort", .Fill, .Hug, quiet)
+    }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let root = v.style(ui.Style { bg: .Some(rgb(BG)) })
+    v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
+        match s.tab {
+            .Folders => drips(s.folders, mut v),
+            .Extensions => drips(s.extensions, mut v),
+        }
+        v.col("body", ui.Box { h: .Fill, gap: 14.0, pad: ui.Insets.all(20.0) }) { mut v =>
+            match s.directory {
+                .Some(dir) => chosen(s, dir, mut v),
+                .None => welcome(s, mut v),
+            }
+        }
+    }
+}

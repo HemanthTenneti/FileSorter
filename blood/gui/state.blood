@@ -1,0 +1,83 @@
+/// What each button does. Nothing here draws.
+namespace filesorter_gui
+
+priv fn say(mut s: State, note: str, failed: bool) {
+    s.note = note.clone()
+    s.failed = failed
+}
+
+priv fn rows(counts: Vec<filesorter.Count>) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for c in counts { out.push(Row { name: c.name.clone(), files: c.files }) }
+    out
+}
+
+/// Reads the counts for `dir` again.
+priv fn refresh(mut s: State, dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    s.loose = filesorter.count_loose(dir)?
+    s.folders = rows(filesorter.count_files(dir)?)
+    s.extensions = rows(filesorter.count_extensions(dir)?)
+}
+
+/// Opens `dir` in the system file manager.
+priv fn open_folder(dir: str) needs { std.sys.Process } fails { std.sys.IoError } {
+    let program = match std.os.target() {
+        .Windows => "explorer",
+        .MacOs => "open",
+        _ => "xdg-open",
+    }
+    let cmd = std.sys.command(program)
+    std.sys.arg(mut cmd, dir)
+    // Explorer exits with 1 even when it opens the folder, so the status says nothing.
+    let _ = std.sys.Process.run_status(cmd)?
+}
+
+priv fn pick() -> Option<str> needs { ui.desktop.Host } fails { ui.desktop.Error } {
+    let picked = ui.desktop.open_files(ui.desktop.OpenFileOptions {
+        title: .Some("Select a directory"),
+        can_choose_files: false,
+        can_choose_directories: true,
+    })?
+    if picked is .Some(paths) && paths.len() > 0 { .Some(paths[0].clone()) } else { .None }
+}
+
+priv fn act(mut s: State, msg: Msg, dir: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    match msg {
+        .Open => open_folder(dir)?,
+        .Sort => {
+            // Sorting stops at the first file it cannot move, so the counts change either way.
+            defer { let _ = try refresh(mut s, dir) }
+            let done = filesorter.sort_dir(dir)?
+            say(mut s, "Moved ${files_text(done.moved)}.", false)
+        },
+        .Choose => refresh(mut s, dir)?,
+        .Show(_) => {},
+    }
+}
+
+/// Runs the button `msg` and leaves its result, or what went wrong, in `s`.
+pub fn update(mut s: State, msg: Msg) needs { std.sys.Fs, std.sys.Process, ui.desktop.Host } {
+    if msg is .Show(tab) {
+        s.tab = tab
+        return
+    }
+    if msg is .Choose {
+        let picked = pick() catch {
+            e => {
+                let why = match e {
+                    .Unsupported => "not supported on this system",
+                    .InvalidUrl(message) | .InvalidInput(message) | .Failed(message) => message.clone(),
+                }
+                say(mut s, "Could not open the folder picker: $why", true)
+                return
+            },
+        }
+        let .Some(dir) = picked else { return }
+        s.directory = .Some(dir)
+    }
+    let .Some(dir) = s.directory.clone() else { return }
+    say(mut s, "", false)
+    try { act(mut s, msg, dir)? } catch {
+        std.sys.IoError { kind, path } => say(mut s, "$path: ${kind.message()}", true),
+    }
+}

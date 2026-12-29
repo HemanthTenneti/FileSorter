@@ -1,0 +1,15 @@
+/// The File Sorter window. Separate from `filesorter` so the command line needs no native code.
+Package {
+    name: "filesorter_gui"
+    version: "0.1.0"
+    entry: "filesorter_gui.main"
+    caps: [.Env, .Fs, .Process, .Stdio, .Clock]
+    deps: [
+        Dep { name: "filesorter", caps: [.Env, .Fs, .Stdio] }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
+    ]
+    // Without this, Windows opens a console next to the window.
+    ffi: Ffi { windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] } }
+}

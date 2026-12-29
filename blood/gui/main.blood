@@ -1,0 +1,31 @@
+/// Opens the window.
+namespace filesorter_gui
+
+/// The `fonts` folder next to the program. A font that is not there is drawn in the system font.
+priv fn fonts() -> ui.app.FontSet needs { std.sys.Process } {
+    let set = ui.app.FontSet.new()
+    let exe = std.sys.Process.self_path() catch { std.sys.IoError { .. } => return set }
+    let flavor: std.path.PathFlavor = if std.os.windows() { .Windows } else { .Posix }
+    let dir = std.path.parent_in(flavor, exe) ?? return set
+    set.add(TITLE_FACE, "$dir/fonts/InstrumentSerif-Regular.ttf")
+    set.add(TEXT_FACE, "$dir/fonts/Geist.ttf", ui.FACE_REGULAR)
+    set.add(LABEL_FACE, "$dir/fonts/Geist.ttf", ui.FACE_MEDIUM)
+    set.add(NUMBER_FACE, "$dir/fonts/GeistMono.ttf", ui.FACE_REGULAR)
+    set
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, ui.WindowHost, ui.desktop.Host.Live } {
+        let app = ui.app.Runner.open<ui.app.Main, Msg>()
+        defer app.close()
+        app.set_fonts(fonts())
+        let s = State {}
+        while app.next(
+            mut s,
+            { _s, mut shell => shell.window(ui.app.MAIN, "File Sorter", WIDTH, HEIGHT) },
+            { _id, s, mut v => draw(s, mut v) },
+            { mut s, move msg, mut _cmds => update(mut s, msg) },
+        ) {}
+    }
+    0
+}

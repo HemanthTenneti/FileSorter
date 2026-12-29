@@ -1,0 +1,38 @@
+namespace filesorter_gui
+
+test "nothing happens before a folder is chosen" {
+    provide { std.sys.MemFs, std.sys.Process.Test, ui.desktop.Host.Memory } {
+        let s = State {}
+        update(mut s, .Sort)
+        assert s.note == "" && s.directory is .None
+        update(mut s, .Choose)
+        assert s.directory is .None
+    }
+}
+
+test "choose, sort, then switch tabs" {
+    provide { std.sys.MemFs, std.sys.Process.Test, ui.desktop.Host.Memory } {
+        std.sys.Fs.make_dir_all("/d")?
+        std.sys.Fs.write("/d/a.png", std.bytes.of_str("a"))?
+        ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some(["/d"]))
+        let s = State {}
+        update(mut s, .Choose)
+        assert s.directory == .Some("/d")
+        assert s.loose == 1 && s.folders.is_empty()
+        update(mut s, .Sort)
+        assert s.note == "Moved 1 file." && !s.failed
+        assert s.loose == 0
+        assert s.folders.len() == 1 && s.folders[0].name == "Images" && s.folders[0].files == 1
+        assert s.extensions[0].name == "png"
+        update(mut s, .Show(.Extensions))
+        assert s.tab is .Extensions
+    }
+}
+
+test "a folder that has gone shows an error" {
+    provide { std.sys.MemFs, std.sys.Process.Test, ui.desktop.Host.Memory } {
+        let s = State { directory: .Some("/gone"), loose: 3 }
+        update(mut s, .Sort)
+        assert s.failed && s.note.contains("/gone")
+    }
+}

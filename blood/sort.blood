@@ -1,0 +1,131 @@
+/// The sorter itself, plus the folder and extension counts the window shows.
+namespace filesorter
+
+/// What one `sort_dir` run did.
+@derive(Copy, Eq, Show)
+pub struct Summary {
+    pub moved: u64 = 0
+    pub folders_removed: u64 = 0
+    /// Names that are not valid Unicode, left where they were.
+    pub unreadable: u64 = 0
+}
+
+/// One line of a count listing.
+@derive(Eq, Show)
+pub struct Count {
+    pub name: str
+    pub files: u64
+}
+
+/// Whether `entry` counts as a folder. Links are followed, so a link to a folder is a folder.
+priv fn is_folder(dir: str, entry: std.sys.DirEntry) -> bool needs { std.sys.Fs } {
+    match entry.kind {
+        .Dir => true,
+        .File | .Other => false,
+        .Symlink => {
+            let path = std.path.OsPath.from_str(std.path.join(dir, entry.name))
+            try { std.sys.Fs.stat_follow_os(path)?.kind is .Dir } catch { std.sys.IoError { .. } => false }
+        },
+    }
+}
+
+priv fn ensure_folder(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { std.sys.Fs.create_dir_mode(path, 0o777)? } catch {
+        e => if !(e.kind is .Exists) { fail e },
+    }
+}
+
+/// Moves a file as `shutil.move` does: replaces a file already at `to`, goes inside `to` when that
+/// is a folder, and copies then deletes when `to` is on another drive.
+priv fn move_file(from: str, to: str, name: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { std.sys.Fs.rename(from, to)? } catch {
+        e => match e.kind {
+            .IsDir => {
+                let inner = std.path.join(to, name)
+                if std.sys.Fs.exists(inner)? { fail std.sys.io(.Exists, inner) }
+                std.sys.Fs.rename(from, inner)?
+            },
+            .Other(code) => {
+                if code != std.os.EXDEV { fail e }
+                let _ = std.sys.Fs.copy_file_with(from, to, std.sys.CopyOptions {})?
+                std.sys.Fs.remove(from)?
+            },
+            _ => fail e,
+        },
+    }
+}
+
+/// Moves every loose file in `dir` into the folder for its type, then removes the empty folders in
+/// `dir`, including ones that were empty before. Stops at the first file it cannot move.
+pub fn sort_dir(dir: str) -> Summary needs { std.sys.Fs } fails { std.sys.IoError } {
+    let listing = std.sys.Fs.list_lossless(dir)?
+    let out = Summary { unreadable: listing.invalid.len() }
+    let filled = Set.new<str>()
+    for entry in listing.entries {
+        if is_folder(dir, entry) { continue }
+        let folder = folder_for(extension_of(entry.name))
+        let target = std.path.join(dir, folder)
+        if !filled.contains(folder) {
+            ensure_folder(target)?
+            let _ = filled.insert(move folder)
+        }
+        move_file(std.path.join(dir, entry.name), std.path.join(target, entry.name), entry.name)?
+        out.moved += 1
+    }
+    for entry in listing.entries {
+        if !(entry.kind is .Dir) || filled.contains(entry.name) { continue }
+        if remove_if_empty(std.path.join(dir, entry.name))? { out.folders_removed += 1 }
+    }
+    out
+}
+
+/// Removes the folder at `path` when nothing is in it. The system refuses to remove a folder that
+/// has contents, so there is no gap between checking and removing.
+priv fn remove_if_empty(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    try {
+        std.sys.Fs.remove(path)?
+        true
+    } catch {
+        e => if e.kind is .NotEmpty { false } else { fail e },
+    }
+}
+
+/// Number of files in `dir` that `sort_dir` would move.
+pub fn count_loose(dir: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let n: u64 = 0
+    for entry in std.sys.Fs.list(dir)? {
+        if !is_folder(dir, entry) { n += 1 }
+    }
+    n
+}
+
+/// Number of files directly inside each folder of `dir`.
+pub fn count_files(dir: str) -> Vec<Count> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<Count> = []
+    for folder in std.sys.Fs.list(dir)? {
+        if !is_folder(dir, folder) { continue }
+        let path = std.path.join(dir, folder.name)
+        let files: u64 = 0
+        for entry in std.sys.Fs.list(path)? {
+            if !is_folder(path, entry) { files += 1 }
+        }
+        out.push(Count { name: folder.name.clone(), files })
+    }
+    out
+}
+
+/// Number of entries with each extension, over every folder of `dir`, in the order first seen.
+pub fn count_extensions(dir: str) -> Vec<Count> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let counts = Map.new<str, u64>()
+    for folder in std.sys.Fs.list(dir)? {
+        if !is_folder(dir, folder) { continue }
+        for entry in std.sys.Fs.list(std.path.join(dir, folder.name))? {
+            let ext = extension_of(entry.name)
+            let n = counts.lookup(ext) ?? 0
+            counts.insert(move ext, n + 1)
+        }
+    }
+    let out: Vec<Count> = []
+    counts.for_each { name, files => out.push(Count { name: name.clone(), files }) }
+    out
+}

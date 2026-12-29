@@ -1,0 +1,7 @@
+/// Sorts the loose files in a folder into sub-folders by type. Library plus command line.
+Package {
+    name: "filesorter"
+    version: "0.1.0"
+    entry: "filesorter.main"
+    caps: [.Env, .Fs, .Stdio]
+}
