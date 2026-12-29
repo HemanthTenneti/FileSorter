@@ -1,0 +1,28 @@
+/// Command line: `filesorter DIRECTORY`.
+namespace filesorter
+
+/// Sort the loose files in a folder into sub-folders by type.
+@derive(cli.Command)
+@cli.Command(name: "filesorter")
+pub struct Args {
+    @cli.Command(positional: true, help: "The directory to sort")
+    directory: str,
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    try {
+        let args = cli.parse<Args>(std.os.args())?
+        let done = sort_dir(args.directory)?
+        if done.unreadable > 0 {
+            std.sys.Stdio.eprintln("Left ${done.unreadable} files whose names are not valid Unicode.")
+        }
+        std.sys.Stdio.write_out("Files sorted successfully.\n")?
+        0
+    } catch {
+        std.sys.IoError { kind, path } => {
+            std.sys.Stdio.eprintln("filesorter: $path: ${kind.message()}")
+            1
+        },
+        u => cli.report(u),
+    }
+}

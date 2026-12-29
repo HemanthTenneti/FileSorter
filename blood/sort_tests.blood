@@ -1,0 +1,95 @@
+namespace filesorter
+
+priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+test "extension is what follows the last dot, lowercased" {
+    assert extension_of("photo.JPG") == "jpg"
+    assert extension_of("a.tar.gz") == "gz"
+    assert extension_of("zip") == "zip"
+    assert extension_of(".gitignore") == "gitignore"
+    assert extension_of("trailing.") == ""
+    assert extension_of("x.ÄB") == "äb"
+}
+
+test "duplicate table entries keep the last folder" {
+    assert folder_for("csv") == "Spreadsheets"
+    assert folder_for("xml") == "Spreadsheets"
+    assert folder_for("bat") == "Scripts"
+    assert folder_for("ps1") == "Scripts"
+    assert folder_for("nope") == OTHERS
+}
+
+test "sorts loose files and leaves folders alone" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/d/project")?
+        put("/d/project/keep.txt", "k")?
+        put("/d/a.jpg", "a")?
+        put("/d/b.PDF", "b")?
+        put("/d/noext", "n")?
+        let done = sort_dir("/d")?
+        assert done == Summary { moved: 3 }
+        assert std.sys.Fs.read_text("/d/Images/a.jpg")? == "a"
+        assert std.sys.Fs.read_text("/d/Documents/b.PDF")? == "b"
+        assert std.sys.Fs.read_text("/d/Others/noext")? == "n"
+        assert std.sys.Fs.read_text("/d/project/keep.txt")? == "k"
+        assert !std.sys.Fs.exists("/d/a.jpg")?
+    }
+}
+
+test "removes empty folders and makes no Others when it is not needed" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/d/empty")?
+        put("/d/a.mp3", "a")?
+        let done = sort_dir("/d")?
+        assert done.folders_removed == 1
+        assert !std.sys.Fs.exists("/d/empty")?
+        assert !std.sys.Fs.exists("/d/Others")?
+    }
+}
+
+test "replaces a file of the same name, as the Python version does" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/d/Images")?
+        put("/d/Images/a.png", "old")?
+        put("/d/a.png", "new")?
+        let _ = sort_dir("/d")?
+        assert std.sys.Fs.read_text("/d/Images/a.png")? == "new"
+    }
+}
+
+test "sorting twice changes nothing the second time" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/d")?
+        put("/d/a.png", "a")?
+        let _ = sort_dir("/d")?
+        assert sort_dir("/d")? == Summary {}
+        assert std.sys.Fs.exists("/d/Images/a.png")?
+    }
+}
+
+test "a missing directory fails" {
+    provide { std.sys.MemFs } {
+        let kind: Option<std.sys.IoKind> = try {
+            let _ = sort_dir("/nowhere")?
+            .None
+        } catch { e => .Some(e.kind) }
+        assert kind == .Some(.NotFound)
+    }
+}
+
+test "counts files and extensions" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/d/Images/sub")?
+        put("/d/Images/a.png", "a")?
+        put("/d/Images/b.PNG", "b")?
+        put("/d/loose.txt", "l")?
+        assert count_loose("/d")? == 1
+        assert count_files("/d")? == [Count { name: "Images", files: 2 }]
+        let exts = count_extensions("/d")?
+        assert exts.len() == 2
+        assert exts.contains(Count { name: "png", files: 2 })
+        assert exts.contains(Count { name: "sub", files: 1 })
+    }
+}

@@ -1,0 +1,54 @@
+/// Which folder each file extension belongs in. Same table as `fileExtensions.py`; where that dict
+/// lists an extension twice (`csv`, `xml`, `bat`, `ps1`), this keeps the entry Python keeps: the last.
+namespace filesorter
+
+/// Folder for files whose extension is not in the table.
+pub const OTHERS: str = "Others"
+
+/// Folder name for the lowercase extension `ext`, or `OTHERS`.
+pub fn folder_for(ext: str) -> str {
+    match ext {
+        "jpg" | "jpeg" | "png" | "gif" | "bmp" | "ico" | "svg" | "webp" | "tif" | "tiff" | "eps" | "heic" | "jfif" => "Images",
+        "exe" | "msi" | "cmd" | "vbs" | "msix" | "appinstaller" | "jar" => "Executable Files",
+        "bat" | "ps1" | "py" | "sh" | "c" | "cpp" => "Scripts",
+        "dll" => "Dynamic Link Library Files",
+        "sys" => "System Files",
+        "ttf" | "otf" | "eot" | "woff" | "woff2" => "Fonts",
+        "zip" | "rar" | "7z" | "cab" | "gz" | "tar" | "zipx" => "Archives",
+        "pdf" | "doc" | "docx" | "txt" | "rtf" | "xls" | "xlsx" | "ppt" | "pptx" | "pub" => "Documents",
+        "csv" | "xml" | "xlr" => "Spreadsheets",
+        "mp3" | "wav" | "ogg" | "flac" | "aac" => "Audio Files",
+        "mp4" | "avi" | "wmv" | "mov" | "webm" | "mpg" | "mpeg" => "Video Files",
+        "lnk" => "Shortcut Files",
+        "ini" | "cfg" => "Configuration Files",
+        "log" => "Log Files",
+        "reg" => "Registry Entries",
+        "iso" | "img" => "Disk Images",
+        "vhd" => "Virtual Hard Disk Files",
+        "json" => "Data",
+        "html" | "htm" | "css" | "js" | "php" | "asp" => "Web Files",
+        "sql" | "db" | "mdb" | "accdb" => "Database Files",
+        "msg" | "eml" => "Emails",
+        "vcf" => "Contacts",
+        "ics" => "Calendar",
+        "bak" => "Backup Files",
+        "tmp" => "Temporary Files",
+        "ipynb" => "Notebook Files",
+        "java" => "Java Files",
+        "class" => "Java Class Files",
+        "aex" | "abr" | "mogrt" | "psd" | "ai" | "prproj" | "aep" => "Adobe Files",
+        "fbx" | "blend" | "obj" | "amf" | "iges" => "3D Files",
+        _ => OTHERS,
+    }
+}
+
+/// Extension as the Python version defines it: whatever follows the last `.`, lowercased. A name
+/// with no dot is its own extension, so a file called `zip` lands in `Archives`.
+pub fn extension_of(name: str) -> str {
+    let start: u64 = 0
+    for i in 0..name.len() {
+        if name.byte(i) == '.' { start = i + 1 }
+    }
+    let tail: view str = name[start..]
+    std.text.lower(tail)
+}

@@ -1,0 +1,68 @@
+/// Opens the window.
+namespace filesorter_gui
+
+/// The `fonts` folder next to the program. A font that is not there is drawn in the system font.
+priv fn fonts() -> ui.app.FontSet needs { std.sys.Process } {
+    let set = ui.app.FontSet.new()
+    let exe = std.sys.Process.self_path() catch { std.sys.IoError { .. } => return set }
+    let flavor: std.path.PathFlavor = if std.os.windows() { .Windows } else { .Posix }
+    let dir = std.path.parent_in(flavor, exe) ?? return set
+    set.add(TITLE_FACE, "$dir/fonts/InstrumentSerif-Regular.ttf")
+    set.add(TEXT_FACE, "$dir/fonts/Geist.ttf", ui.FACE_REGULAR)
+    set.add(LABEL_FACE, "$dir/fonts/Geist.ttf", ui.FACE_MEDIUM)
+    set.add(NUMBER_FACE, "$dir/fonts/GeistMono.ttf", ui.FACE_REGULAR)
+    set
+}
+
+priv extern service Appearance {
+    @target(os: "windows")
+    fn system_appearance(@ptr mut words: [u32], cap: u32) -> u32 = "blood_win_system_appearance"
+}
+
+/// Whether Windows is set to show no animations.
+priv fn still() -> bool needs { Appearance } {
+    if !std.os.windows() { return true }
+    let words: [u32; 10] = [0; 10]
+    let n = Appearance.system_appearance(mut words, 10)
+    n > 0 && (words[0] & 0x10) != 0
+}
+
+/// Hands `SHADER` to the window `host` and returns the image it paints over.
+priv fn start_shader(host: u64) -> ui.ImageId needs { ui.WindowHost } {
+    // `SHADER` is HLSL, which only the Windows build of Blood's UI reads.
+    if !std.os.windows() || host == 0 { return ui.ImageId.none() }
+    let src = std.bytes.of_str(SHADER)
+    if ui.WindowHost.reload_shaders(host, src.view_of()) != 1 { return ui.ImageId.none() }
+    let clear: [u8; 4] = [0, 0, 0, 0]
+    ui.ImageId { raw: ui.WindowHost.image(host, 0, clear, 1, 1).to_u32() }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, ui.WindowHost, ui.desktop.Host.Live, Appearance } {
+        let app = ui.app.Runner.open<ui.app.Main, Msg>()
+        defer app.close()
+        app.set_fonts(fonts())
+        let s = State {}
+        let moving = !still()
+        let running = false
+        let started = false
+        while app.next(
+            mut s,
+            { _s, mut shell =>
+                shell.window(ui.app.MAIN, "File Sorter", WIDTH, HEIGHT)
+                if running { shell.every("tick", std.time.millis(33), .Tick) }
+            },
+            { _id, s, mut v => draw(s, mut v) },
+            { mut s, move msg, mut _cmds => update(mut s, msg) },
+        ) {
+            if !started {
+                s.pixel = start_shader(app.window_handle(ui.app.MAIN))
+                started = true
+            }
+            if !moving { s.calm = calm_goal(s) }
+            // The background rests while another window is in use.
+            running = moving && !s.pixel.is_none() && (app.window(ui.app.MAIN) is .Some(w) && w.focused)
+        }
+    }
+    0
+}
