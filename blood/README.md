@@ -25,8 +25,8 @@ blood build filesorter_gui.main -o filesorter-gui.exe
 
 Keep `fonts/` next to `filesorter-gui.exe`. Without it, the window uses the system font.
 
-The window has been built and run on Windows 11: choosing a folder, sorting and switching tabs work.
-The Open button has not been confirmed. That build used MinGW headers and import libraries with small
+The window has been built and run on Windows 11: choosing, sorting and opening a folder
+and switching tabs work. That build used MinGW headers and import libraries with small
 workarounds that are not in this repository; with the Windows SDK installed, none should be needed.
 
 ## Differences from the Python version
