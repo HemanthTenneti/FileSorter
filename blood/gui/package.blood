@@ -11,5 +11,5 @@ Package {
         Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
     ]
     // Without this, Windows opens a console next to the window.
-    ffi: Ffi { windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] } }
+    ffi: Ffi { symbols: ["blood_win_system_appearance"], windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] } }
 }

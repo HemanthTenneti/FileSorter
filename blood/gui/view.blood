@@ -13,7 +13,7 @@ priv const BG: u32 = 0x0b0506
 priv const SURFACE: u32 = 0x190c0f
 priv const LINE: u32 = 0x3a1a20
 priv const TEXT: u32 = 0xf3e9e7
-priv const QUIET: u32 = 0xa8918f
+priv const QUIET: u32 = 0xc9b6b3
 priv const BLOOD: u32 = 0xd3122e
 priv const CLOT: u32 = 0x8f0c20
 priv const WARNING: u32 = 0xff9a8f
@@ -26,7 +26,7 @@ priv const MAX_DRIPS: u64 = 15
 pub enum Tab { Folders, Extensions }
 
 @derive(Copy, Eq)
-pub enum Msg { Choose, Sort, Open, Show { tab: Tab } }
+pub enum Msg { Choose, Sort, Open, Show { tab: Tab }, Tick }
 
 /// A name and how many files it has.
 pub struct Row {
@@ -44,6 +44,14 @@ pub struct State {
     /// The line above the main button: what just happened, or what went wrong.
     pub note: str = ""
     pub failed: bool = false
+    /// The transparent pixel the shader paints over; none when there is no shader.
+    pub pixel: ui.ImageId = ui.ImageId.none()
+    /// Seconds of background animation, from 0 to `LOOP_S`.
+    pub clock: f32 = 0.0
+    /// From 0, a vivid background, to 1, a dim one that is easy to read over.
+    pub calm: f32 = 0.0
+    /// From 1 just after a sort to 0: how much faster the background turns.
+    pub rush: f32 = 0.0
 }
 
 priv fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
@@ -183,7 +191,22 @@ priv fn chosen(s: State, dir: str, mut v: ui.View<Msg>) {
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let root = v.style(ui.Style { bg: .Some(rgb(BG)) })
-    v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
+    v.stack("window", ui.Box { h: .Fill, style: root }) { mut v =>
+        shade(s, "paint", PAINT_WIDTH + s.calm * CALM_RANGE, mut v)
+        content(s, mut v)
+        shade(s, "crt", CRT_WIDTH, mut v)
+    }
+}
+
+/// Runs the shader over the whole window. See `SHADER` for what the size means.
+priv fn shade(s: State, key: str, w: f32, mut v: ui.View<Msg>) {
+    if s.pixel.is_none() { return }
+    v.image(key, ui.Size { w, h: CLOCK_BASE + s.clock * CLOCK_RATE }, s.pixel)
+    v.decorative()
+}
+
+priv fn content(s: State, mut v: ui.View<Msg>) {
+    v.col("root", ui.Box { h: .Fill }) { mut v =>
         match s.tab {
             .Folders => drips(s.folders, mut v),
             .Extensions => drips(s.extensions, mut v),

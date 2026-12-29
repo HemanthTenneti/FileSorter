@@ -36,3 +36,22 @@ test "a folder that has gone shows an error" {
         assert s.failed && s.note.contains("/gone")
     }
 }
+
+test "the background calms down once a folder is open, and rushes after a sort" {
+    provide { std.sys.MemFs, std.sys.Process.Test, ui.desktop.Host.Memory } {
+        std.sys.Fs.make_dir_all("/d")?
+        std.sys.Fs.write("/d/a.png", std.bytes.of_str("a"))?
+        let s = State {}
+        update(mut s, .Tick)
+        assert s.calm == 0.0 && s.clock > 0.0
+        s.directory = .Some("/d")
+        update(mut s, .Sort)
+        assert s.rush == 1.0
+        for _i in 0..200 { update(mut s, .Tick) }
+        assert s.rush == 0.0 && s.calm > 0.99
+        assert s.note == "Moved 1 file."
+        s.clock = LOOP_S
+        update(mut s, .Tick)
+        assert s.clock < 1.0
+    }
+}

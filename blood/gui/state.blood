@@ -48,17 +48,38 @@ priv fn act(mut s: State, msg: Msg, dir: str) needs { std.sys.Fs, std.sys.Proces
             // Sorting stops at the first file it cannot move, so the counts change either way.
             defer { let _ = try refresh(mut s, dir) }
             let done = filesorter.sort_dir(dir)?
+            if done.moved > 0 { s.rush = 1.0 }
             say(mut s, "Moved ${files_text(done.moved)}.", false)
         },
         .Choose => refresh(mut s, dir)?,
-        .Show(_) => {},
+        .Show(_) | .Tick => {},
     }
 }
+
+/// Seconds between background frames.
+pub const FRAME_S: f32 = 1.0 / 30.0
+/// The background starts over after this long, so its clock stays exact.
+pub const LOOP_S: f32 = 3600.0
+
+/// Moves the background on by one frame.
+priv fn tick(mut s: State) {
+    s.clock += FRAME_S * (1.0 + 9.0 * s.rush)
+    if s.clock >= LOOP_S { s.clock -= LOOP_S }
+    s.rush = if s.rush < 0.01 { 0.0 } else { s.rush * 0.95 }
+    s.calm += (calm_goal(s) - s.calm) * 0.08
+}
+
+/// Dim behind the lists, vivid behind the welcome screen.
+fn calm_goal(s: State) -> f32 { if s.directory is .None { 0.0 } else { 1.0 } }
 
 /// Runs the button `msg` and leaves its result, or what went wrong, in `s`.
 pub fn update(mut s: State, msg: Msg) needs { std.sys.Fs, std.sys.Process, ui.desktop.Host } {
     if msg is .Show(tab) {
         s.tab = tab
+        return
+    }
+    if msg is .Tick {
+        tick(mut s)
         return
     }
     if msg is .Choose {

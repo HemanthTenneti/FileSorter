@@ -1,0 +1,84 @@
+/// The moving background and the scanlines, in HLSL for the Windows build.
+///
+/// Blood compiles this when the window opens and uses it for every image. The app has no pictures,
+/// only two transparent one-pixel images whose sizes carry the settings: `CLOCK_BASE` points of
+/// height plus the clock, and `PAINT_WIDTH` or `CRT_WIDTH` points of width. Where the shader is
+/// not available they stay transparent and the plain background shows.
+namespace filesorter_gui
+
+pub const PAINT_WIDTH: f32 = 8000.0
+pub const CRT_WIDTH: f32 = 12000.0
+pub const CLOCK_BASE: f32 = 4096.0
+/// Points of height per second of animation.
+pub const CLOCK_RATE: f32 = 120.0
+/// Points of width from a vivid background to a calm one.
+pub const CALM_RANGE: f32 = 400.0
+
+pub const SHADER: str = r#"
+struct ImageInst { float4 rect; float4 clip; float4 uv; uint2 tint; uint image; uint flags; };
+cbuffer FrameCB : register(b0) { float2 viewport_pt; float scale; uint frame_ix; };
+cbuffer DrawCB : register(b1) { uint base_instance; uint clip_count; uint image_flags; uint draw_pad; };
+StructuredBuffer<ImageInst> images : register(t5);
+
+struct VOut {
+    float4 pos : SV_Position;
+    float2 pt : TEXCOORD0;
+    nointerpolation float2 size : TEXCOORD1;
+};
+
+// Covers the whole window, whatever size the image claims to be.
+VOut image_vs(uint vid : SV_VertexID, uint inst : SV_InstanceID) {
+    float2 o = float2((0x1Au >> vid) & 1u, (0x34u >> vid) & 1u);
+    VOut v;
+    v.pt = o * viewport_pt;
+    v.pos = float4(o.x * 2.0 - 1.0, 1.0 - o.y * 2.0, 0.0, 1.0);
+    v.size = images[base_instance + inst].rect.zw;
+    return v;
+}
+
+float3 paint(float2 pt, float t, float calm) {
+    // Chunky pixels.
+    float2 cell = (floor(pt / 3.0) + 0.5) * 3.0;
+    float2 p = (cell - viewport_pt * float2(0.5, 0.45)) / length(viewport_pt) * 2.0;
+
+    // Wind the plane around the centre, tightest in the middle.
+    float r = length(p);
+    float a = atan2(p.y, p.x) + 5.5 * exp(-1.4 * r) - 0.12 * t;
+    p = r * float2(cos(a), sin(a)) * 7.0;
+
+    // Stir it: each pass bends the plane a little finer than the last.
+    float2 q = p;
+    float f = 1.0;
+    for (int i = 0; i < 5; i++) {
+        q += float2(sin(q.y * f + t * 0.35 + i * 1.7), cos(q.x * f - t * 0.27 + i * 2.9)) / f;
+        f *= 1.45;
+    }
+    float n = 0.5 + 0.5 * sin(q.x * 0.9 + 1.3 * sin(q.y * 0.7) + r * 3.0);
+
+    // Three flat paints with hard edges, and a thin wet rim on the brightest.
+    float3 ink = float3(0.0040, 0.0010, 0.0016);
+    float3 clot = float3(0.050, 0.0022, 0.0075);
+    float3 blood = float3(0.30, 0.0045, 0.018);
+    float3 c = lerp(ink, clot, smoothstep(0.36, 0.40, n));
+    c = lerp(c, blood, smoothstep(0.74, 0.78, n));
+    c += float3(0.22, 0.012, 0.022) * smoothstep(0.735, 0.76, n) * (1.0 - smoothstep(0.78, 0.83, n));
+
+    // Darker where the words are.
+    float hush = lerp(1.0 - 0.72 * exp(-9.0 * r * r), 1.0, calm);
+    return c * hush * lerp(0.85, 0.15, calm);
+}
+
+float4 image_fs(VOut v) : SV_Target0 {
+    float t = (v.size.y - 4096.0) / 120.0;
+    if (v.size.x < 10000.0) {
+        return float4(paint(v.pt, t, saturate((v.size.x - 8000.0) / 400.0)), 1.0);
+    }
+    // Scanlines, a slow bright band and darker corners, as black of varying strength.
+    float2 uv = v.pt / viewport_pt;
+    float lines = 0.5 + 0.5 * sin(v.pt.y * 6.2831853 / 3.0);
+    float band = smoothstep(0.0, 0.5, abs(frac(uv.y - t * 0.06) - 0.5));
+    float2 e = uv * (1.0 - uv);
+    float corner = 1.0 - saturate(pow(e.x * e.y * 16.0, 0.22));
+    return float4(0.0, 0.0, 0.0, saturate(0.16 * lines + 0.05 * band + 0.55 * corner));
+}
+"#

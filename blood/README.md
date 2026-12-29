@@ -34,6 +34,9 @@ workarounds that are not in this repository; with the Windows SDK installed, non
 - With no folder given, the command line prints usage. The window is its own program.
 - The window shows folder and extension counts as soon as a folder is chosen, not in message boxes.
   Each folder hangs from the top edge as a drip as long as its file count.
+- On Windows a shader (`gui/shader.blood`) paints a moving background and scanlines. It speeds up after
+  a sort, rests while another window is in use, and stays still if Windows animations are turned off.
+  Without the shader the background is plain.
 - There is no half-second pause before sorting.
 - `Others` is created only when a file needs it. Python creates it, then deletes it if empty.
 - An empty folder reached through a link or junction is left alone.
